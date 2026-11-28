@@ -30,7 +30,8 @@ jobs:
         with:
           repository: ${{ matrix.repository }}
           ref: ${{ matrix.ref }} # Empty: the default branch
-          path: data/${{ matrix.repository }}
+          # One folder per version, so several refs of a repository are all loaded
+          path: data/${{ matrix.repository }}/${{ matrix.ref || 'default-branch' }}
           lfs: true # RDF files stored with Git LFS
           persist-credentials: false
 
@@ -68,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Data from all repositories, as repositories-data/<owner>/<repo>/.
+      # Data from all repositories, as repositories-data/<owner>/<repo>/<ref>/.
       # Kept apart from this repository's data folder, which is an example.
       - uses: actions/download-artifact@v8
         with:

@@ -123,6 +123,6 @@ include:
 
 Each repository is checked out in its own job, including files stored with Git LFS, and the image is built with them as its `data` build context, in place of this repository's example `data` folder.
 
-Changes to the data are made to this list, so they are reviewed in pull requests and published when merged. Pin a `ref` to publish a known version of a repository; without one, its latest default branch is loaded on each publish.
+Changes to the data are made to this list, so they are reviewed in pull requests and published when merged. Pin a `ref` to publish a known version of a repository; without one, its latest default branch is loaded on each publish. To load several versions of a repository, list it once per `ref`: each version is loaded from its own folder.
 
 The registries to push to are the entries of the `publish` job's matrix, each with a registry host, an image name, and a username (or the name of the secret holding it) and the name of the secret holding the password or token. It pushes to GitHub Container Registry with the workflow's `GITHUB_TOKEN` by default.
