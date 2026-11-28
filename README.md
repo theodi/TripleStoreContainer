@@ -19,6 +19,13 @@ To use other folders, pass them as build contexts:
 docker build --file Containerfile --build-context config=path/to/config --build-context data=path/to/data --tag triplestore .
 ```
 
+For example, to load the [volunteering data ontology](https://github.com/volunteeringdata/ontology) (add `--branch <tag or branch>` to the clone to load another version than the default branch):
+
+```sh
+git clone --depth 1 https://github.com/volunteeringdata/ontology.git data/volunteeringdata/ontology
+docker build --file Containerfile --tag triplestore .
+```
+
 The reasoner holds its inferences in memory and gets 75% of the build container's memory by default. To set its heap explicitly, pass JVM options as a build argument:
 
 ```sh
@@ -36,14 +43,14 @@ docker build --file Containerfile --platform linux/amd64,linux/arm64 --tag tripl
 Podman builds them into a manifest list:
 
 ```sh
-podman build --platform linux/amd64,linux/arm64 --manifest triple-store-container .
+podman build --platform linux/amd64,linux/arm64 --manifest triplestore .
 ```
 
 
 ## Run container
 
 ```sh
-docker run --rm -p 3030:3030 triple-store-container
+docker run --rm -p 3030:3030 triplestore
 ```
 
 SPARQL endpoint accessible at [http://localhost:3030/sparql](http://localhost:3030/sparql).
