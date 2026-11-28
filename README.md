@@ -103,44 +103,19 @@ To turn spatial indexing off, remove the import of `spatial-indexing.ttl` from `
 
 ## Publish image
 
-This repository doesn't publish images itself: its `data` folder is an example for local builds only. Other repositories publish their own triple store image by calling the reusable workflow `.github/workflows/publish.yml`. It loads the data of the public repositories listed in the calling repository, builds the image for `linux/amd64` and `linux/arm64` from the `Containerfile` at the version of the workflow called (`@main`, a tag or a commit SHA), and pushes it tagged `latest` and `sha-<commit>`.
+The workflow `.github/workflows/CD.yml` builds the image for `linux/amd64` and `linux/arm64` and pushes it tagged `latest`, on each push to `main` and when run manually.
 
-In the calling repository, `data-repositories.json` lists the repositories whose RDF files are loaded, at any depth, each with an optional `ref` (tag, branch or commit SHA; the default branch if omitted):
-
-```json
-[
-  {"repository": "theodi/ontology", "ref": "v1.0.0"},
-  {"repository": "theodi/data"}
-]
-```
-
-Changes to the data are made to this file, so they are reviewed in pull requests and published when merged. Pin a `ref` to publish a known version of a repository; without one, its latest default branch is loaded on each publish. The repositories are checked out in parallel, one job each, including files stored with Git LFS.
-
-A workflow calls the reusable one, e.g. `.github/workflows/publish.yml`:
+The public repositories whose RDF files are loaded, at any depth, are the entries of the `data` job's matrix, each with an optional `ref` (tag, branch or commit SHA; the default branch if omitted):
 
 ```yaml
-name: Publish triple store image
-
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-
-jobs:
-  publish:
-    uses: theodi/TripleStoreContainer/.github/workflows/publish.yml@main
-    permissions:
-      actions: read # Find the version of the workflow called
-      contents: read # Check out the repositories
-      packages: write # Push to GitHub Container Registry
+include:
+  - repository: volunteeringdata/ontology
+    ref: v0.1.0
+  - repository: theodi/data
 ```
 
-Inputs:
+Each repository is checked out in its own job, including files stored with Git LFS, and the image is built with them as its `data` build context, in place of this repository's example `data` folder.
 
-- `image`: image name to push, without tag (defaults to `<registry>/<owner>/<repo>` of the calling repository, e.g. `ghcr.io/theodi/my-knowledge-graph`);
-- `repositories-file`: JSON file of the calling repository listing the data repositories (defaults to `data-repositories.json`);
-- `config-path`: folder of the calling repository to use as the config (`config.ttl` and the files it imports, `full-text-search-defaults.ru`, `log4j2.properties` and the optional `inference.ttl`; defaults to this repository's `config`);
-- `registry`, `username` and the `registry-password` secret: registry to push to (defaults to `ghcr.io` with the calling workflow's `GITHUB_TOKEN`);
-- `platforms`: platforms to build for (defaults to `linux/amd64,linux/arm64`).
+Changes to the data are made to this list, so they are reviewed in pull requests and published when merged. Pin a `ref` to publish a known version of a repository; without one, its latest default branch is loaded on each publish.
 
-To push to several registries, call the workflow once per registry.
+The registries to push to are the entries of the `publish` job's matrix, each with a registry host, an image name, and a username (or the name of the secret holding it) and the name of the secret holding the password or token. It pushes to GitHub Container Registry with the workflow's `GITHUB_TOKEN` by default.

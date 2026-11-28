@@ -1,0 +1,106 @@
+name: Publish loaded knowledge graph database to container registries
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Required for actions/checkout
+
+    strategy:
+      matrix:
+        # Public repositories whose RDF files are loaded into the image.
+        # Every RDF file in them, at any depth, is loaded (see Containerfile).
+        # Each entry takes an optional ref (tag, branch or commit SHA) to load
+        # instead of the repository's default branch, e.g.:
+        #   - repository: ${{ github.repository_owner }}/ontology
+        #     ref: v1.0.0
+        include:
+          - repository: volunteeringdata/ontology
+
+    name: Fetch ${{ matrix.repository }}${{ matrix.ref && format('@{0}', matrix.ref) || '' }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }} # Empty: the default branch
+          path: data/${{ matrix.repository }}
+          lfs: true # RDF files stored with Git LFS
+          persist-credentials: false
+
+      # Hidden files (e.g. .git) are left out of the artifact
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data-${{ strategy.job-index }}
+          path: data/
+          retention-days: 1
+
+  publish:
+    needs: data
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Required for actions/checkout
+      packages: write # Required for publishing to GitHub Container Registry
+
+    strategy:
+      fail-fast: false # A failing registry doesn't cancel pushes to others
+      matrix:
+        # One entry per registry to publish to.
+        #   registry:         registry host to log in to
+        #   image:            image name to push (without tag)
+        #   username:         username, or
+        #   username_secret:  name of the secret holding the username
+        #   password_secret:  name of the secret holding the password or token
+        include:
+          - registry: ghcr.io
+            image: ghcr.io/${{ github.repository_owner }}/triplestore
+            username: ${{ github.actor }}
+            password_secret: GITHUB_TOKEN
+
+    name: Publish to ${{ matrix.registry }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Data from all repositories, as repositories-data/<owner>/<repo>/.
+      # Kept apart from this repository's data folder, which is an example.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: data-*
+          path: repositories-data/
+          merge-multiple: true
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ matrix.registry }}
+          username: ${{ matrix.username || secrets[matrix.username_secret] }}
+          password: ${{ secrets[matrix.password_secret] }}
+
+      # Emulation for the platform the runner isn't, and a builder that can
+      # build and push multi-platform images
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      # Data loading, inference and indexing run once, natively; only the final
+      # image is built per platform (see Containerfile).
+      # The source label/annotation links the package to this repository on GHCR.
+      - run: |
+          docker buildx build . --push \
+            --file Containerfile \
+            --platform linux/amd64,linux/arm64 \
+            --build-context data=repositories-data \
+            --tag "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.revision=$REVISION"
+        env:
+          IMAGE: ${{ matrix.image }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          REVISION: ${{ github.sha }}
