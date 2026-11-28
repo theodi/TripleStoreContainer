@@ -10,19 +10,19 @@ Build parameters:
 - `data`: Location of the RDF files to load, searched recursively (defaults to `data`). Files ending in `.ttl`, `.nt`, `.nq`, `.trig`, `.rdf`, `.owl` or `.jsonld`, optionally gzipped, are loaded; anything else is ignored.
 
 ```sh
-docker build --file Containerfile --tag triple-store-container .
+docker build --file Containerfile --tag triplestore .
 ```
 
 To use other folders, pass them as build contexts:
 
 ```sh
-docker build --file Containerfile --build-context config=path/to/config --build-context data=path/to/data --tag triple-store-container .
+docker build --file Containerfile --build-context config=path/to/config --build-context data=path/to/data --tag triplestore .
 ```
 
 The reasoner holds its inferences in memory and gets 75% of the build container's memory by default. To set its heap explicitly, pass JVM options as a build argument:
 
 ```sh
-docker build --file Containerfile --build-arg INFERENCE_JAVA_OPTIONS=-Xmx8g --tag triple-store-container .
+docker build --file Containerfile --build-arg INFERENCE_JAVA_OPTIONS=-Xmx8g --tag triplestore .
 ```
 
 Podman finds the `Containerfile` without `--file` and accepts the same options.
@@ -30,7 +30,7 @@ Podman finds the `Containerfile` without `--file` and accepts the same options.
 To build for several platforms, pass them with `--platform`. Data loading, inference and indexing run once, natively on the build machine, as their output is the same on every platform: only the final image is built for each platform. Docker needs a builder that supports multi-platform images (the containerd image store, or `docker buildx create`) and emulation for platforms other than the build machine's (QEMU, included in Docker Desktop):
 
 ```sh
-docker build --file Containerfile --platform linux/amd64,linux/arm64 --tag triple-store-container .
+docker build --file Containerfile --platform linux/amd64,linux/arm64 --tag triplestore .
 ```
 
 Podman builds them into a manifest list:
