@@ -1,6 +1,9 @@
 PREFIX text: <http://jena.apache.org/text#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX dc: <http://purl.org/dc/terms/>
+PREFIX dc: <http://purl.org/dc/elements/1.1/>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX sdo: <https://schema.org/>
 
 # Full-text search index, imported by config.ttl
 # See https://jena.apache.org/documentation/query/text-query.html
@@ -13,18 +16,170 @@ PREFIX dc: <http://purl.org/dc/terms/>
     # The location on disk where the index will be created by jena.textindexer
     text:directory "./fts-index/" ;
 
-    text:entityMap <#entityMap> ;
+    text:entityMap <urn:triple-store:text-index:entity-map> ;
+
+    # Analysis (applied identically to indexed text and to queries):
+    # - Base fields used by queries without "lang:xx" use the named analyzer assigned to it in the entity map below with: text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:folded> ]
+    # - Language-tagged literals are also indexed in <field>_<lang> fields with Lucene's analyzer for that language (stemming, stop words), used by queries with "lang:xx".
+    # - Fields with no declared analyzer use the default text:analyzer: folded (lowercased, accents folded: é -> e), with no stemming, as the text may be in any language.
+    text:multilingualSupport true ;
+    text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:folded> ] ;
+    text:defineAnalyzers (
+        # Lowercase and fold accents: "Élan", "élan" and "elan" all match
+        [
+            text:defineAnalyzer <urn:triple-store:text-index:analyzer:folded> ;
+            text:analyzer [
+                a text:ConfigurableAnalyzer ;
+                text:tokenizer text:StandardTokenizer ;
+                text:filters ( text:LowerCaseFilter text:ASCIIFoldingFilter )
+            ]
+        ]
+
+        # As folded, then reduce (English) plurals to the singular, so "Examples" and "example" match, while other word forms stay apart
+        [
+            text:defineAnalyzer <urn:triple-store:text-index:analyzer:singular> ;
+            text:analyzer [
+                a text:ConfigurableAnalyzer ;
+                text:tokenizer text:StandardTokenizer ;
+                text:filters ( text:LowerCaseFilter text:ASCIIFoldingFilter <urn:triple-store:text-index:filter:plural> )
+            ]
+        ]
+
+        # As folded, then reduce words to their (English) stem, so word forms match: "volunteers", "volunteering" and "volunteer" all match each other, as do "opportunities" and "opportunity"
+        [
+            text:defineAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ;
+            text:analyzer [
+                a text:ConfigurableAnalyzer ;
+                text:tokenizer text:StandardTokenizer ;
+                text:filters ( text:LowerCaseFilter text:ASCIIFoldingFilter <urn:triple-store:text-index:filter:kStem> <urn:triple-store:text-index:filter:plural> )
+            ]
+        ]
+
+        # Any Lucene TokenFilter on the classpath can be used as a filter
+
+        # Light stemming: plurals only ("examples" -> "example", "policies" -> "policy")
+        [
+            text:defineFilter <urn:triple-store:text-index:filter:plural> ;
+            text:filter [
+                a text:GenericFilter ;
+                text:class "org.apache.lucene.analysis.en.EnglishMinimalStemFilter"
+            ]
+        ]
+
+        # KStem: gentler than Porter, it reduces words to dictionary words and keeps unrelated words apart ("university" and "universe", "generous" and "generation", "organisation" and "organ"), but leaves some plurals ("wheels", "runs") and "-ing" forms ("running") as they are.
+        # The plural filter after it in the stemmed analyzer catches those plurals.
+        [
+            text:defineFilter <urn:triple-store:text-index:filter:kStem> ;
+            text:filter [
+                a text:GenericFilter ;
+                text:class "org.apache.lucene.analysis.en.KStemFilter"
+            ]
+        ]
+    ) ;
+
+    # Property lists: search several fields at once, each with its own analyzer
+    text:propLists (
+        # Labels, names and titles
+        [
+            text:propListProp <urn:triple-store:text-index:labels> ;
+            text:props (
+                rdfs:label
+                skos:prefLabel skos:altLabel skos:hiddenLabel
+                dc:title dcterms:title dcterms:alternative
+                sdo:name sdo:alternateName
+            )
+        ]
+
+        # Descriptions
+        [
+            text:propListProp <urn:triple-store:text-index:descriptions> ;
+            text:props (
+                rdfs:comment
+                skos:definition
+                dc:description dcterms:description
+                sdo:description
+            )
+        ]
+
+        # SKOS
+        [
+            text:propListProp <urn:triple-store:text-index:skos> ;
+            text:props (
+                skos:prefLabel skos:altLabel skos:hiddenLabel skos:definition
+            )
+        ]
+    ) ;
 .
 
 
-# Properties indexed for full-text search
-<#entityMap>
+# Properties indexed for full-text search:
+# - Each property has its own field, so it can be searched on its own:
+#   ?s text:query (skos:prefLabel "example")
+# - Default search covers the sub-properties of <urn:triple-store:text-index:default>, as declared in full-text-search-defaults.ru:
+#   ?s text:query "example"
+#   ?s text:query (<urn:triple-store:text-index:default> "example")
+# - Property lists (text:propLists, on the text index above) search several fields at once:
+#   ?s text:query (<urn:triple-store:text-index:labels> "example")        labels, names and titles
+#   ?s text:query (<urn:triple-store:text-index:descriptions> "example")  descriptions
+#   ?s text:query (<urn:triple-store:text-index:skos> "example")          SKOS properties
+<urn:triple-store:text-index:entity-map>
     a text:EntityMap ;
     text:entityField "uri" ;
-    text:defaultField "text" ;
+
+    # Store each value's graph, so text:query only matches values in the graph being queried:
+    # the default graph outside GRAPH, and the named graph(s) inside GRAPH <g> or GRAPH ?g
+    text:graphField "graph" ;
+
+    # Field searched by queries that name no property: the field of <urn:triple-store:text-index:default>
+    text:defaultField "fts_index_default" ;
+
+    # Store literals' language tags so queries can filter on them, e.g. ?s text:query (skos:prefLabel "example" "lang:en")
+    text:langField "lang" ;
+
+    # Field names follow the property name, with ":" replaced by "_" since ":" separates field names from terms in Lucene query syntax.
+    #
+    # Each field picks one of the analyzers defined on the text index above:
+    # - singular: case and accent insensitive, and singular and plural match (names, labels, titles)
+    # - stemmed: as folded, and matches word forms (default search, descriptive text)
+    # - folded (the default, for fields with no analyzer): case and accent insensitive, exact word forms
     text:map (
-        [ text:field "text" ; text:predicate rdfs:label ]
-        [ text:field "text" ; text:predicate rdfs:comment ]
-        [ text:field "text" ; text:predicate dc:title ]
-        [ text:field "text" ; text:predicate dc:description ]
+        # Default search: the build copies the values of the properties declared in full-text-search-defaults.ru to this property
+        [ text:field "fts_index_default"    ; text:predicate <urn:triple-store:text-index:default> ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ] ]
+
+        # RDFS
+        [ text:field "rdfs_label"           ; text:predicate rdfs:label ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "rdfs_comment"         ; text:predicate rdfs:comment ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ] ]
+
+        # SKOS
+        [ text:field "skos_prefLabel"       ; text:predicate skos:prefLabel ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "skos_altLabel"        ; text:predicate skos:altLabel ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "skos_hiddenLabel"     ; text:predicate skos:hiddenLabel ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "skos_definition"      ; text:predicate skos:definition ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ] ]
+
+        # Dublin Core (elements 1.1 and terms)
+        [ text:field "dc_title"             ; text:predicate dc:title ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "dc_description"       ; text:predicate dc:description ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ] ]
+        [ text:field "dcterms_title"        ; text:predicate dcterms:title ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "dcterms_alternative"  ; text:predicate dcterms:alternative ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "dcterms_description"  ; text:predicate dcterms:description ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ] ]
+
+        # schema.org
+        [ text:field "sdo_name"             ; text:predicate sdo:name ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "sdo_alternateName"    ; text:predicate sdo:alternateName ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:singular> ] ]
+        [ text:field "sdo_description"      ; text:predicate sdo:description ;
+          text:analyzer [ a text:DefinedAnalyzer ; text:useAnalyzer <urn:triple-store:text-index:analyzer:stemmed> ] ]
     ) .

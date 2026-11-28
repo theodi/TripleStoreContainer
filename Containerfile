@@ -100,10 +100,27 @@ RUN set -eu; \
         mv raw-db db; \
     fi
 
+# Property of the default full-text search, as mapped in text-indexing.ttl
+ARG FTS_DEFAULT_PROPERTY=urn:triple-store:text-index:default
+
+# Build the text index, with the default full-text search: the text indexer only indexes a triple under the property it is mapped to, without following rdfs:subPropertyOf.
+# So declare the properties of the default search (full-text-search-defaults.ru, empty for none), copy their literal values to the default search property, in the default graph and named graphs, and index.
+# Then remove the copies and the declarations from the store: the text index keeps them, and queries don't see them.
+#
 # Build the spatial index. There is no command line tool for it: Jena builds it when it assembles the dataset and the index file in its config (spatial-indexing.ttl) doesn't exist yet, and saves it there.
 # The text indexer assembles the whole dataset, so it builds the spatial index too, if the config has one: create its folder first.
-RUN mkdir spatial-index && \
-    jena jena.textindexer --desc config/config.ttl
+RUN set -eu; \
+    sub="?p <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <${FTS_DEFAULT_PROPERTY}>"; \
+    jena tdb2.tdbupdate --loc ./db --update=config/full-text-search-defaults.ru; \
+    jena tdb2.tdbupdate --loc ./db " \
+        INSERT { ?s <${FTS_DEFAULT_PROPERTY}> ?o } WHERE { ${sub} . ?s ?p ?o . FILTER isLiteral(?o) } ; \
+        INSERT { GRAPH ?g { ?s <${FTS_DEFAULT_PROPERTY}> ?o } } WHERE { ${sub} . GRAPH ?g { ?s ?p ?o . FILTER isLiteral(?o) } }"; \
+    mkdir spatial-index; \
+    jena jena.textindexer --desc config/config.ttl; \
+    jena tdb2.tdbupdate --loc ./db " \
+        DELETE WHERE { ?s <${FTS_DEFAULT_PROPERTY}> ?o } ; \
+        DELETE WHERE { GRAPH ?g { ?s <${FTS_DEFAULT_PROPERTY}> ?o } } ; \
+        DELETE WHERE { ${sub} }"
 
 # For configs without a text index, starting Fuseki builds the spatial index; it also checks the config starts.
 # Start Fuseki, wait until it listens (bash's /dev/tcp, as the image has no wget or curl), stop it and wait for it to exit so the store is closed.

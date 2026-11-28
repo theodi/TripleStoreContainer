@@ -6,7 +6,7 @@ A containerised Fuseki configurable and loaded with data.
 
 Build parameters:
 
-- `config`: Fuseki config (`config.ttl` and the files it imports, such as `text-indexing.ttl` for full-text search and `spatial-indexing.ttl` for GeoSPARQL), log4j2 properties and the optional `inference.ttl` (defaults to `config`). When `inference.ttl` is present, the default graph is run through its reasoner ([OWL Micro](https://jena.apache.org/documentation/inference/#OWLcoverage) by default) at build time and the inferred triples are stored with it, so queries don't pay for reasoning. Named graphs are stored as loaded, without inference. Without it, the data is served as loaded;
+- `config`: Fuseki config (`config.ttl` and the files it imports, such as `text-indexing.ttl` for full-text search and `spatial-indexing.ttl` for GeoSPARQL), `full-text-search-defaults.ru` (the properties searched by full-text queries that name no property; empty for none), log4j2 properties and the optional `inference.ttl` (defaults to `config`). When `inference.ttl` is present, the default graph is run through its reasoner ([OWL Micro](https://jena.apache.org/documentation/inference/#OWLcoverage) by default) at build time and the inferred triples are stored with it, so queries don't pay for reasoning. Named graphs are stored as loaded, without inference. Without it, the data is served as loaded;
 - `data`: Location of the RDF files to load, searched recursively (defaults to `data`). Files ending in `.ttl`, `.nt`, `.nq`, `.trig`, `.rdf`, `.owl` or `.jsonld`, optionally gzipped, are loaded; anything else is ignored.
 
 ```sh
@@ -50,7 +50,48 @@ SPARQL endpoint accessible at [http://localhost:3030/sparql](http://localhost:30
 
 The server is read-only and exposes only the endpoints defined in `config.ttl`: `/sparql` (SPARQL query) and `/graph` (Graph Store Protocol, read).
 
-Queries can use full-text search ([Jena text](https://jena.apache.org/documentation/query/text-query.html)) and [GeoSPARQL](https://jena.apache.org/documentation/geosparql/). Both indexes are built with the image: the text index from the properties listed in `config.ttl`, and the spatial index from the geometries in the data (`geo:asWKT` or `geo:asGML` literals of features linked by `geo:hasGeometry`). For example, features within 10 km of a point:
+Example requests:
+- [Get all statements](http://localhost:3030/sparql?query=CONSTRUCT%20%7B%20%3Fs%20%3Fp%20%3Fo%20%7D%20WHERE%20%7B%20%3Fs%20%3Fp%20%3Fo%20%7D) `CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }`
+- [Get the vocabulary](http://localhost:3030/sparql?query=CONSTRUCT%20%7B%20%3Fs%20%3Fp%20%3Fo%20.%20%7D%20WHERE%20%7B%20%3Fs%20%3Fp%20%3Fo%20%3B%20%3Chttp%3A%2F%2Fwww.w3.org%2F2000%2F01%2Frdf-schema%23isDefinedBy%3E%20%3Chttps%3A%2F%2Fexample.org%2Fns%2F%3E%20.%20%7D) `CONSTRUCT { ?s ?p ?o . } WHERE { ?s ?p ?o ; <http://www.w3.org/2000/01/rdf-schema#isDefinedBy> <https://example.org/ns/> . }`
+
+### Full-text search
+
+Queries can search text with [Jena text](https://jena.apache.org/documentation/query/text-query.html). The text index is built with the image, from the properties mapped in `text-indexing.ttl`: RDFS, SKOS, Dublin Core (elements 1.1 and terms) and schema.org (`https://schema.org/`) labels, names, titles and descriptions. Search is case and accent insensitive (`"elan"` matches "Élan"). Labels, names and titles match singular and plural forms (`"example"` matches "Examples"); descriptions also match other word forms (`"volunteer"` matches "Volunteering").
+
+```sparql
+PREFIX text: <http://jena.apache.org/text#>
+PREFIX fts: <urn:triple-store:text-index:>
+
+SELECT ?s ?score ?literal WHERE {
+  (?s ?score ?literal) text:query (fts:labels "example") .
+}
+ORDER BY DESC(?score)
+```
+
+What to search:
+
+- `?s text:query "example"`: the default search, which covers the properties declared in `full-text-search-defaults.ru` (`rdfs:label` and `rdfs:comment` by default);
+- `?s text:query (rdfs:label "example")`: one property;
+- `?s text:query (fts:labels "example")`: all labels, names and titles;
+- `?s text:query (fts:descriptions "example")`: all descriptions;
+- `?s text:query (fts:skos "example")`: SKOS labels and definitions.
+
+The search string uses [Lucene query syntax](https://lucene.apache.org/core/10_3_1/queryparser/org/apache/lucene/queryparser/classic/package-summary.html): wildcards (`"volunt*"`), phrases (`'"open data"'`), `AND`/`OR`/`NOT`, and fuzzy matches (`"bicycel~"`).
+
+After the search string, the list can take:
+
+- a maximum number of results: `(fts:labels "example" 10)`;
+- a language: `(rdfs:label "example" "lang:en")` only matches literals tagged `@en`, and uses Lucene's analyzer for that language. Unlike other searches, it doesn't fold accents: `(skos:altLabel "velo" "lang:fr")` doesn't match "vélo"@fr, but `"vélo"` does. Leave out `lang:` to match without accents;
+- highlighting: `(rdfs:comment "volunteer" "highlight:")` returns `?literal` with the matches marked: `↦Volunteering↤ opportunities`.
+
+`(?s ?score ?literal) text:query (…)` also returns each match's relevance score and the matching text. A subject is returned once for each value that matches: use `SELECT DISTINCT ?s` to get each subject once.
+
+Searches respect graphs: outside `GRAPH`, they only match values in the default graph; inside `GRAPH <g> { … }` or `GRAPH ?g { … }`, only values in that named graph.
+
+
+### Spatial search
+
+Queries can use [GeoSPARQL](https://jena.apache.org/documentation/geosparql/). The spatial index is built with the image, from the geometries in the data (`geo:asWKT` or `geo:asGML` literals of features linked by `geo:hasGeometry`). For example, features within 10 km of a point:
 
 ```sparql
 PREFIX spatial: <http://jena.apache.org/spatial#>
@@ -58,10 +99,6 @@ SELECT ?feature WHERE { ?feature spatial:nearby (51.5072 -0.1276 10 <http://www.
 ```
 
 To turn spatial indexing off, remove the import of `spatial-indexing.ttl` from `config.ttl` and point `text:dataset` at the store, as the comment there shows.
-
-Example requests:
-- [Get all statements](http://localhost:3030/sparql?query=CONSTRUCT%20%7B%20%3Fs%20%3Fp%20%3Fo%20%7D%20WHERE%20%7B%20%3Fs%20%3Fp%20%3Fo%20%7D) `CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }`
-- [Get the vocabulary](http://localhost:3030/sparql?query=CONSTRUCT%20%7B%20%3Fs%20%3Fp%20%3Fo%20.%20%7D%20WHERE%20%7B%20%3Fs%20%3Fp%20%3Fo%20%3B%20%3Chttp%3A%2F%2Fwww.w3.org%2F2000%2F01%2Frdf-schema%23isDefinedBy%3E%20%3Chttps%3A%2F%2Fexample.org%2Fns%2F%3E%20.%20%7D) `CONSTRUCT { ?s ?p ?o . } WHERE { ?s ?p ?o ; <http://www.w3.org/2000/01/rdf-schema#isDefinedBy> <https://example.org/ns/> . }`
 
 
 ## Publish image
@@ -102,7 +139,7 @@ Inputs:
 
 - `image`: image name to push, without tag (defaults to `<registry>/<owner>/<repo>` of the calling repository, e.g. `ghcr.io/theodi/my-knowledge-graph`);
 - `repositories-file`: JSON file of the calling repository listing the data repositories (defaults to `data-repositories.json`);
-- `config-path`: folder of the calling repository to use as the config (`config.ttl` and the files it imports, `log4j2.properties` and the optional `inference.ttl`; defaults to this repository's `config`);
+- `config-path`: folder of the calling repository to use as the config (`config.ttl` and the files it imports, `full-text-search-defaults.ru`, `log4j2.properties` and the optional `inference.ttl`; defaults to this repository's `config`);
 - `registry`, `username` and the `registry-password` secret: registry to push to (defaults to `ghcr.io` with the calling workflow's `GITHUB_TOKEN`);
 - `platforms`: platforms to build for (defaults to `linux/amd64,linux/arm64`).
 
