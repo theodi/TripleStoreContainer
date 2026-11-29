@@ -64,6 +64,7 @@ RUN printf '#!/bin/sh\nexec "$JAVA_HOME/bin/java" --add-modules jdk.incubator.ve
         "${FUSEKI_DIR}/${FUSEKI_JAR}" > /usr/local/bin/jena && \
     chmod 755 /usr/local/bin/jena
 
+# Load data
 # Load all RDF file from data including subfolders and gzipped;
 # Skip other files (READMEs, .DS_Store...);
 # Fail the build rather than producing an empty store.
@@ -79,10 +80,21 @@ RUN set -eu; \
     fi; \
     rdf_files -exec jena tdb2.tdbloader --loader=parallel --loc ./raw-db {} +
 
-# Inference: if reasoner.ttl exists, read the default graph through its reasoner and load the result into a fresh store, so queries don't pay for reasoning. Named graphs are copied as loaded, without inference.
-# SELECT streams its rows (CONSTRUCT would build the whole result in memory).
-# TSV rows are Turtle terms separated by tabs, and tabs inside literals are escaped: drop the header, then end each row with " ." (default graph) or wrap it as "<graph> { s p o . }" (TriG).
+# Configuration
 COPY --from=config . ./config/
+
+## Import data
+## If import.ru exists, run its SPARQL updates on the loaded data, before inference, so the reasoner also sees what they add (such as remote data fetched with LOAD <url> or SERVICE).
+## The build caches this step: remote data is fetched again only when the config or data changes, or when building with --no-cache.
+RUN set -eu; \
+    if [ -f config/import.ru ]; then \
+        jena tdb2.tdbupdate --loc ./raw-db --update=config/import.ru; \
+    fi
+
+## Inference
+## if reasoner.ttl exists, read the default graph through its reasoner and load the result into a fresh store, so queries don't pay for reasoning. Named graphs are copied as loaded, without inference.
+## SELECT streams its rows (CONSTRUCT would build the whole result in memory).
+## TSV rows are Turtle terms separated by tabs, and tabs inside literals are escaped: drop the header, then end each row with " ." (default graph) or wrap it as "<graph> { s p o . }" (TriG).
 RUN set -eu; \
     if [ -f config/reasoner.ttl ]; then \
         jena ${INFERENCE_JAVA_OPTIONS} -XX:+ExitOnOutOfMemoryError \
