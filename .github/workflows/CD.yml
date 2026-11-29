@@ -6,6 +6,13 @@ on:
       - main
   workflow_dispatch:
 
+# One run at a time: a newer run cancels an older one still in progress, so an
+# older build can't finish last and leave latest pointing at it.
+# Not per branch, as every run publishes the same latest tag.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
 jobs:
   data:
     runs-on: ubuntu-latest
