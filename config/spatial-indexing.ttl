@@ -18,7 +18,7 @@ PREFIX geosparql: <http://jena.apache.org/geosparql#>
     geosparql:queryRewrite true ;
 
     # Both add triples to the dataset each time the server starts: keep the
-    # store as built (see inference.ttl for build-time inference)
+    # store as built (see reasoner.ttl for build-time inference)
     geosparql:inference false ;
     geosparql:applyDefaultGeometry false ;
 

@@ -79,14 +79,14 @@ RUN set -eu; \
     fi; \
     rdf_files -exec jena tdb2.tdbloader --loader=parallel --loc ./raw-db {} +
 
-# Inference: if inference.ttl exists, read the default graph through its reasoner and load the result into a fresh store, so queries don't pay for reasoning. Named graphs are copied as loaded, without inference.
+# Inference: if reasoner.ttl exists, read the default graph through its reasoner and load the result into a fresh store, so queries don't pay for reasoning. Named graphs are copied as loaded, without inference.
 # SELECT streams its rows (CONSTRUCT would build the whole result in memory).
 # TSV rows are Turtle terms separated by tabs, and tabs inside literals are escaped: drop the header, then end each row with " ." (default graph) or wrap it as "<graph> { s p o . }" (TriG).
 COPY --from=config . ./config/
 RUN set -eu; \
-    if [ -f config/inference.ttl ]; then \
+    if [ -f config/reasoner.ttl ]; then \
         jena ${INFERENCE_JAVA_OPTIONS} -XX:+ExitOnOutOfMemoryError \
-            arq.sparql --desc config/inference.ttl --results=tsv \
+            arq.sparql --desc config/reasoner.ttl --results=tsv \
             'SELECT ?s ?p ?o WHERE { ?s ?p ?o }' > default.tsv; \
         sed -i '1d; s/$/ ./' default.tsv; \
         mv default.tsv default.ttl; \
