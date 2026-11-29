@@ -91,8 +91,15 @@ RUN set -eu; \
         jena tdb2.tdbupdate --loc ./raw-db --update=config/import.ru; \
     fi
 
+## Ontology version
+## If ontology-version.ru exists, run its SPARQL updates after the import, before inference, to copy the named graphs the reasoner should run over (such as a version of the ontology) into the default graph: the reasoner only reads the default graph.
+RUN set -eu; \
+    if [ -f config/ontology-version.ru ]; then \
+        jena tdb2.tdbupdate --loc ./raw-db --update=config/ontology-version.ru; \
+    fi
+
 ## Inference
-## if reasoner.ttl exists, read the default graph through its reasoner and load the result into a fresh store, so queries don't pay for reasoning. Named graphs are copied as loaded, without inference.
+## If reasoner.ttl exists, read the default graph through its reasoner and load the result into a fresh store, so queries don't pay for reasoning. Named graphs are copied as loaded, without inference.
 ## SELECT streams its rows (CONSTRUCT would build the whole result in memory).
 ## TSV rows are Turtle terms separated by tabs, and tabs inside literals are escaped: drop the header, then end each row with " ." (default graph) or wrap it as "<graph> { s p o . }" (TriG).
 RUN set -eu; \
