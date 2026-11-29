@@ -35,12 +35,14 @@ jobs:
           lfs: true # RDF files stored with Git LFS
           persist-credentials: false
 
-      # Hidden files (e.g. .git) are left out of the artifact
+      # Hidden files (e.g. .git) are left out of the artifact.
+      # Overwrite lets a re-run job replace its earlier attempt's artifact.
       - uses: actions/upload-artifact@v7
         with:
-          name: data-${{ strategy.job-index }}
+          name: triplestore-data-${{ strategy.job-index }}
           path: data/
           retention-days: 1
+          overwrite: true
 
   publish:
     needs: data
@@ -73,7 +75,7 @@ jobs:
       # Kept apart from this repository's data folder, which is an example.
       - uses: actions/download-artifact@v8
         with:
-          pattern: data-*
+          pattern: triplestore-data-*
           path: repositories-data/
           merge-multiple: true
 
