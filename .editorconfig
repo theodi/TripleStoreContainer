@@ -1,0 +1,8 @@
+# Editor settings: https://editorconfig.org
+root = true
+
+[*]
+# UTF-8 without a byte order mark, which Windows editors may otherwise add
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
