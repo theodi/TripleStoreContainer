@@ -103,16 +103,25 @@ jobs:
       # Data loading, inference and indexing run once, natively; only the final
       # image is built per platform (see Containerfile).
       # The source label/annotation links the package to this repository on GHCR.
+      # Retried, as Maven Central sometimes rate limits GitHub's shared runners (429) and BuildKit doesn't retry. Completed steps are cached between tries.
       - run: |
-          docker buildx build . --push \
-            --file Containerfile \
-            --platform linux/amd64,linux/arm64 \
-            --build-context data=repositories-data \
-            --tag "$IMAGE:latest" \
-            --label "org.opencontainers.image.source=$SOURCE" \
-            --label "org.opencontainers.image.revision=$REVISION" \
-            --annotation "index:org.opencontainers.image.source=$SOURCE" \
-            --annotation "index:org.opencontainers.image.revision=$REVISION"
+          build() {
+            docker buildx build . --push \
+              --file Containerfile \
+              --platform linux/amd64,linux/arm64 \
+              --build-context data=repositories-data \
+              --tag "$IMAGE:latest" \
+              --label "org.opencontainers.image.source=$SOURCE" \
+              --label "org.opencontainers.image.revision=$REVISION" \
+              --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.revision=$REVISION"
+          }
+          for delay in 30 60 120 240; do
+            if build; then exit 0; fi
+            echo "::warning::Build failed, retrying in ${delay}s"
+            sleep "$delay"
+          done
+          build
         env:
           IMAGE: ${{ matrix.image }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
