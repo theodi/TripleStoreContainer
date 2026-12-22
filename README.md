@@ -110,7 +110,7 @@ To turn spatial indexing off, remove the import of `spatial-indexing.ttl` from `
 
 ## Publish image
 
-The workflow `.github/workflows/CD.yml` builds the image for `linux/amd64` and `linux/arm64` and pushes it tagged `latest`, on each push to `main` and when run manually.
+The workflow `.github/workflows/CD.yml` builds the image for `linux/amd64` and `linux/arm64` and pushes it tagged `latest`, on each push to `main`, weekly (Mondays, to pick up base image security fixes) and when run manually.
 
 The public repositories whose RDF files are loaded, at any depth, are the entries of the `data` job's matrix, each with an optional `ref` (tag, branch or commit SHA; the default branch if omitted):
 

@@ -1,6 +1,9 @@
 name: Publish loaded knowledge graph database to container registries
 
 on:
+  schedule:
+    # Mondays 05:23 UTC: picks up rebuilt base images (security fixes) and the latest data from repositories without a pinned ref.
+    - cron: "23 5 * * 1"
   push:
     branches:
       - main
